@@ -71,3 +71,6 @@ label span { display:block; color:var(--soft); font-size:.875em }
 .visit-docket li{padding:.43rem;border:1px solid var(--line);font-size:.84rem;min-width:6.8rem}
 .visit-docket .refused{border:1px dashed var(--accent);color:var(--accent)}
 .visit-docket .zero{background:var(--tint);border-bottom:3px solid var(--accent)}
+.status-chips li{display:flex;justify-content:space-between;gap:.6rem;align-items:baseline;background:var(--tint)}
+.status-chips li strong{font-family:var(--heading)}
+.visit-docket .status{color:var(--soft)}

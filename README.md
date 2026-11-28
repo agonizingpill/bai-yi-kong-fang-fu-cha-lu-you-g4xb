@@ -10,6 +10,17 @@
 - 观察窗口与拒入 `visit_windows`，字段为 `room_code`（空房）、`visit_day`（预约日期）、`activity_count`（实见活动数）、`status`（观察状态）、`photo_receipt`（照片回执）、`desk_note`（观察或拒入记录）。模型约束位于 `backend/domain/visit_windows_model.py`，规则位于 `visit_windows_service.py`。
 - 复访间隔簿 `return_forecasts`，字段为 `room_code`（空房）、`target_day`（拟复访日期）、`prediction`（估计实见活动数）、`lag_count`（最近一次实见值）、`gap_days`（距最近实见天数）、`holdout_mae`（末段留出 MAE）、`skipped_refusals`（跳过的拒入窗口数）、`token`（后台评估凭证）。模型约束位于 `backend/domain/return_forecasts_model.py`，规则位于 `return_forecasts_service.py`。
 - 再授权与钥匙交接 `key_handoffs`，字段为 `room_code`（空房）、`forecast`（复查签认）、`proof_visit`（照片来源观察）、`permit_snapshot`（本次书面授权快照）、`visit_date`（拟交接日期）、`key_tag`（钥匙交接牌）、`team_member`（带钥负责人）、`status`（交接状态）、`receipt`（钥匙回单）。模型约束位于 `backend/domain/key_handoffs_model.py`，规则位于 `key_handoffs_service.py`。
+- 白蚁实见点数复核 `termite_sightings`，字段为 `room_code`（房间）、`visit_day`（实见日期）、`photo_receipt`（原照片回执）、`initial_count`/`initial_by`（初点数与初点人）、`recount_count`/`recount_by`（复点数与复点人）、`final_count`/`finalized_by`（入账数与定数/入账人）、`estimate`、`holdout_mae`、`sample_size`（当天估计、留出 MAE 与拟合样本量）、`status`（待复点/已入账/复点分歧/已定数）。模型约束位于 `backend/domain/termite_sightings_model.py`，规则位于 `termite_sightings_service.py`，估计算子位于 `termite_estimator.py`。
+
+### 实见点数复核规则
+
+养护员登记实见时，系统用该房间更早的**已入账**实见，按对数线性滞后回归（与复访估计同一算子，整数计数口径）估计当天白蚁数并报告末段留出 MAE：
+
+1. 点数与估计相差超过留出 MAE 的三倍，或更早实见样本不足（少于 8 次），单据转为`待复点`，留待**另一个人**凭原照片复点；其余直接`已入账`。
+2. 初点人复点自己的单据一律退回（409）；`待复点`单据对所有人遮蔽 `initial_count`，复点员交卷前看不到初点数。
+3. 复点必须提交原照片回执。同一单同时/重复提交复点，只认先办妥的一份——单据离开`待复点`后再次提交即被拒绝（行锁 + 状态校验）。
+4. 两次点数相同则`已入账`；不一致转`复点分歧`，由复核员定数后变`已定数`。
+5. `待复点`/`复点分歧`等待定记录占住该房当日窗口（同房间同日唯一），且不参与拟合、不能作复约凭证；只有`已入账`/`已定数`进入历史样本。处理状态可在工作台 `/termite_sightings/status` 查询。
 
 团队为模拟的8 人房屋养护班，安排空房复查及房东授权。
 
@@ -55,6 +66,7 @@ Compose 运行 Nginx、Python FastAPI、独立 Redis 消费进程、SQL 数据�
 | 观察窗口与拒入 | `/visit_windows` /visit_windows/record-count，/visit_windows/register-refusal | `frontend/src/pages/visit_windows.js` |
 | 复访间隔簿 | `/return_forecasts` /return_forecasts/fit-return，/return_forecasts/sign-return | `frontend/src/pages/return_forecasts.js` |
 | 再授权与钥匙交接 | `/key_handoffs` /key_handoffs/book-revisit，/key_handoffs/release-key，/key_handoffs/return-key | `frontend/src/pages/key_handoffs.js` |
+| 白蚁实见点数复核 | `/termite_sightings` /termite_sightings/register，/termite_sightings/recount，/termite_sightings/adjudicate，/termite_sightings/status | `frontend/src/pages/termite_sightings.js` |
 
 SQL 实体与约束在 `backend/domain` 下维护。前端使用原生 ES modules。核心算子为 对数线性滞后回归。在 log(1+实见值) 上对上次实见量和前次实际到访间隔进行线性回归。历史按日期切分，尾段留出，逆变换后报告 MAE。拒入窗口不上样，日期间隔跨过它，实见 0 保留。
 
